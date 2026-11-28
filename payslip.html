@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>J & M Building Services Ltd — Payslip </title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Segoe UI,Arial,"Microsoft YaHei",sans-serif;margin:0;background:#f1f3f5;color:#222}
+header{background:#1f3a5f;color:#fff;padding:12px 20px}header h1{margin:0;font-size:18px}
+nav{display:flex;gap:6px;padding:10px 20px 0;flex-wrap:wrap}nav button{border:0;padding:9px 16px;border-radius:8px 8px 0 0;background:#d9dee5;cursor:pointer;font-size:14px}
+nav button.on{background:#fff;font-weight:600}main{background:#fff;margin:0 20px 20px;padding:18px;border-radius:0 8px 8px 8px;min-height:60vh}
+.tab{display:none}.tab.on{display:block}label{display:block;font-size:12px;color:#555;margin:8px 0 2px}
+input,select{padding:7px;border:1px solid #bbb;border-radius:6px;font-size:14px;width:100%}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px}
+button.b{background:#1f3a5f;color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;margin:4px 4px 4px 0}
+button.b.r{background:#b3261e}button.b.o{background:#fff;color:#1f3a5f;border:1px solid #1f3a5f}button.b.gr{background:#2e7d32}
+table.t{border-collapse:collapse;width:100%;font-size:13px}table.t th,table.t td{border-bottom:1px solid #e3e3e3;padding:6px;text-align:left}
+table.t input{width:80px}.note{font-size:12px;color:#666;margin:8px 0}
+.wrap{border:1px solid #ddd;border-radius:8px;padding:10px;margin:14px 0;background:#fafafa}
+.slip{background:#fff;width:760px;max-width:100%;padding:28px;font-size:12.5px;color:#111;margin:8px auto;border:1px solid #ccc}
+.slip h2{margin:0;font-size:20px;color:#1f3a5f}.slip .hd{display:flex;justify-content:space-between;border-bottom:3px solid #1f3a5f;padding-bottom:8px;margin-bottom:10px}
+.slip table{width:100%;border-collapse:collapse;margin:8px 0}.slip th{background:#e9eef5;text-align:left;padding:5px}.slip td{padding:4px 5px;border-bottom:1px solid #eee}
+.slip .n{text-align:right}.slip .tot td{font-weight:700;border-top:2px solid #333}.slip .net{background:#1f3a5f;color:#fff;padding:10px;font-size:16px;display:flex;justify-content:space-between;margin:10px 0}
+.slip .info{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px}.slip small{color:#666}
+</style></head><body>
+<header><h1>🇳🇿 J & M Building Services Ltd — Payslip 工资单生成器（2026-27 税年）</h1></header>
+<nav id="nav"></nav>
+<main>
+<div class="tab" id="t0">
+ <h3>发薪信息</h3><div class="g" id="coForm"></div>
+ <p class="note">已内置 2026-27 税年规则：PAYE 税率 10.5/17.5/30/33/39%，ACC 雇员征费 1.75%（上限 $156,641），KiwiSaver 最低 3.5%，学生贷款 12%（门槛 $24,128/年）。ACC 和学贷门槛可在上面修改。</p>
+ <h3>数据备份</h3>
+ <button class="b o" onclick="exportJ()">导出备份</button> <button class="b o" onclick="$('imp').click()">导入备份</button><input type="file" id="imp" hidden accept=".json" onchange="importJ(this)">
+ <p class="note">数据保存在本浏览器里。换电脑或清除浏览器数据前，请先“导出备份”。</p>
+</div>
+<div class="tab" id="t1">
+ <h3 id="fTitle">新增员工</h3><div class="g" id="eForm"></div>
+ <button class="b" onclick="saveE()">保存员工</button><button class="b o" onclick="clearE()">清空表单</button>
+ <h3>员工列表</h3><div style="overflow-x:auto"><table class="t" id="eTab"></table></div>
+</div>
+<div class="tab" id="t2">
+ <h3>本期工时</h3><div style="overflow-x:auto"><table class="t" id="hTab"></table></div>
+ <p class="note">工资 = 正常工时×时薪 + 加班×1.5×时薪 + 年假/病假工时×时薪 + 其他应税金额。填完后到“工资单”页查看；确认无误后点“保存本期”，年假/病假余额和年累计才会记入。</p>
+ <button class="b gr" onclick="commit()">✔ 保存本期（记入余额和年累计）</button>
+</div>
+<div class="tab" id="t3">
+ <button class="b gr" onclick="commit()">✔ 保存本期</button><button class="b" onclick="allPdf()">全部下载 PDF</button><button class="b" onclick="allMail()">逐个发送邮件</button>
+ <p class="note">“发送邮件”：自动下载该员工 PDF，并打开你电脑默认邮件程序的草稿（收件人、标题、正文已填好），把刚下载的 PDF 拖进附件，点发送即可。</p>
+ <div id="slips"></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),K='jm_payslip_v1',PPY={weekly:52,fortnightly:26,monthly:12};
+const f2=n=>(+n||0).toLocaleString('en-NZ',{minimumFractionDigits:2,maximumFractionDigits:2}),r2=n=>Math.round((n+Number.EPSILON)*100)/100;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fd=s=>s?new Date(s+'T00:00').toLocaleDateString('en-NZ',{day:'2-digit',month:'short',year:'numeric'}):'';
+const CODES=['M','M SL','SB','SB SL','S','S SL','SH','SH SL','ST','ST SL','SA','SA SL'];
+let S=load(),editId=null;
+function load(){try{const s=localStorage.getItem(K);if(s)return JSON.parse(s)}catch(e){}return seed()}
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+function seed(){const E=(i,n,ird,code,rate,ks,email,start,alOpen)=>({id:1000+i,name:n,ird,code,rate,ks,eks:3.5,email,start,alOpen,slUsed:0,hpd:8});
+ return{co:{name:'J & M Building Services Ltd',freq:'weekly',start:'2026-11-16',end:'2026-11-22',pay:'2026-11-25',acc:1.75,slThr:24128},
+ emps:[E(1,'James Wilson','000-000-001','M',32,3.5,'james@example.com','2022-02-14',60),E(2,'Michael Chen','000-000-002','M SL',28.5,4,'michael@example.com','2024-03-04',40),
+ E(3,'Sarah Thompson','000-000-003','M',26,6,'sarah@example.com','2025-06-02',10),E(4,'Tane Ngata','000-000-004','M',34,3.5,'tane@example.com','2021-09-12',90),E(5,'Liam O\'Brien','000-000-005','M',24,3.5,'liam@example.com','2026-08-03',0)],
+ hist:[],hours:{1001:{n:40},1002:{n:40},1003:{n:38,sl:2},1004:{n:42,ot:4},1005:{n:40}}}}
+// ---------- calc ----------
+function annTax(a){const B=[[15600,.105],[53500,.175],[78100,.3],[180000,.33],[1e12,.39]];let t=0,p=0;for(const[l,r]of B){if(a>p)t+=(Math.min(a,l)-p)*r;p=l}return t}
+const esctR=a=>a<=18720?.105:a<=64200?.175:a<=93720?.3:a<=216000?.33:.39,FLAT={SB:.105,S:.175,SH:.3,ST:.33,SA:.39};
+function calc(e,h){const ppy=PPY[S.co.freq]||52,R=+e.rate,n=+h.n||0,ot=+h.ot||0,al=+h.al||0,sl=+h.sl||0,x=+h.x||0;
+ const lines=[['Ordinary hours',n,R,n*R],['Overtime (x1.5)',ot,R*1.5,ot*R*1.5],['Annual leave taken',al,R,al*R],['Sick leave taken',sl,R,sl*R]].filter(l=>l[1]);
+ if(x)lines.push(['Allowance / bonus','','',x]);
+ const gross=r2(lines.reduce((s,l)=>s+l[3],0)),code=e.code.replace(' SL','');
+ const paye=FLAT[code]!==undefined?r2(gross*FLAT[code]):r2(annTax(gross*ppy)/ppy);
+ const acc=r2(Math.min(gross,156641/ppy)*S.co.acc/100),ks=r2(gross*e.ks/100);
+ const sloan=/SL/.test(e.code)?r2(Math.max(0,gross-S.co.slThr/ppy)*.12):0,net=r2(gross-paye-acc-ks-sloan);
+ const eg=r2(gross*e.eks/100),ec=esctR((gross+eg)*ppy),esc=r2(eg*ec);
+ return{lines,gross,paye,acc,ks,sloan,net,eg,ec,esc,en:r2(eg-esc),n,ot,al,sl,x}}
+function mDiff(a,b){a=new Date(a);b=new Date(b);return(b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth()-(b.getDate()<a.getDate()?1:0)}
+function leave(e,c,end){const pr=S.hist.filter(x=>x.eid==e.id&&x.end<end),acc=(c.n+c.al+c.sl)*4/52;
+ const alTk=pr.reduce((s,x)=>s+x.al,0)+c.al,alBal=(+e.alOpen||0)+pr.reduce((s,x)=>s+x.alAcc,0)+acc-alTk;
+ const m=mDiff(e.start,end),hpd=+e.hpd||8,days=m<6?0:Math.min(20,10*(1+Math.floor((m-6)/12)));
+ const slTk=pr.reduce((s,x)=>s+x.sl,0)+c.sl+(+e.slUsed||0);
+ return{alBal,acc,alTk,hpd,m,slEnt:days*hpd,slTk,slBal:Math.max(0,days*hpd-slTk)}}
+function ytd(e,c,end){const d=new Date(end),y=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1,s=y+'-04-01',pr=S.hist.filter(x=>x.eid==e.id&&x.end<end&&x.end>=s);
+ const o={};['gross','paye','acc','ks','sloan'].forEach(k=>o[k]=r2(pr.reduce((a,x)=>a+(x[k]||0),0)+c[k]));return o}
+function commit(){const end=S.co.end;S.hist=S.hist.filter(x=>x.end!==end);
+ S.emps.forEach(e=>{const c=calc(e,S.hours[e.id]||{}),L=leave(e,c,end);S.hist.push({eid:e.id,end,gross:c.gross,paye:c.paye,acc:c.acc,ks:c.ks,sloan:c.sloan,alAcc:L.acc,al:c.al,sl:c.sl})});
+ save();renderAll();alert('已保存本期（'+fd(end)+'）。下一期请修改发薪设置里的周期日期，并清空工时。')}
+// ---------- UI ----------
+const TABS=['① 发薪设置','② 员工管理','③ 本期工时','④ 工资单 / 发送'];
+$('nav').innerHTML=TABS.map((t,i)=>`<button onclick="tab(${i})" id="nb${i}">${t}</button>`).join('');
+function tab(i){TABS.forEach((_,j)=>{$('t'+j).classList.toggle('on',i==j);$('nb'+j).classList.toggle('on',i==j)});if(i==3)renderSlips()}
+function coForm(){const c=S.co,I=(k,l,t='text')=>`<div><label>${l}</label><input type="${t}" value="${esc(c[k])}" onchange="S.co['${k}']=this.value${t=='number'?'*1':''};save()"></div>`;
+ $('coForm').innerHTML=I('name','公司名')+`<div><label>发薪周期</label><select onchange="S.co.freq=this.value;save();renderAll()">${[['weekly','每周 Weekly'],['fortnightly','每两周 Fortnightly'],['monthly','每月 Monthly']].map(o=>`<option value="${o[0]}" ${c.freq==o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`
+ +I('start','周期开始','date')+I('end','周期结束','date')+I('pay','发薪日','date')+I('acc','ACC 征费 %','number')+I('slThr','学贷年门槛 $','number')}
+const EF=[['name','姓名','text'],['ird','IRD 税号','text'],['code','税码','sel'],['rate','时薪 $','number'],['ks','KiwiSaver 员工比例 %','ks'],['eks','雇主 KiwiSaver %','number'],['email','邮箱','email'],['start','入职日期','date'],['alOpen','年假期初余额(小时)','number'],['slUsed','入职以来已用病假(小时)','number'],['hpd','每天工作小时','number']];
+function eForm(e={}){$('eForm').innerHTML=EF.map(([k,l,t])=>{let v=e[k]??({code:'M',ks:3.5,eks:3.5,alOpen:0,slUsed:0,hpd:8}[k]??''),h;
+ if(t=='sel')h=`<select id="f_${k}">${CODES.map(c=>`<option ${v==c?'selected':''}>${c}</option>`).join('')}</select>`;
+ else if(t=='ks')h=`<select id="f_${k}">${[0,3.5,4,6,8,10].map(c=>`<option ${v==c?'selected':''}>${c}</option>`).join('')}</select>`;
+ else h=`<input id="f_${k}" type="${t}" step="any" value="${esc(v)}">`;return`<div><label>${l}</label>${h}</div>`}).join('');$('fTitle').textContent=e.id?'编辑员工：'+e.name:'新增员工'}
+function clearE(){editId=null;eForm()}
+function saveE(){const o={};EF.forEach(([k,,t])=>o[k]=['number','ks'].includes(t)?+$('f_'+k).value||0:$('f_'+k).value.trim());
+ if(!o.name||!o.start||!o.rate){alert('请至少填写姓名、时薪、入职日期');return}
+ if(editId){Object.assign(S.emps.find(x=>x.id==editId),o)}else{o.id=Date.now();S.emps.push(o)}save();clearE();renderAll()}
+function editE(id){editId=id;eForm(S.emps.find(x=>x.id==id));scrollTo(0,0)}
+function delE(id){const e=S.emps.find(x=>x.id==id);if(confirm('确定删除 '+e.name+'？'))S.emps=S.emps.filter(x=>x.id!=id),save(),renderAll()}
+function eTab(){$('eTab').innerHTML='<tr><th>姓名</th><th>IRD</th><th>税码</th><th>时薪</th><th>KS</th><th>邮箱</th><th>入职</th><th></th></tr>'+S.emps.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.ird)}</td><td>${e.code}</td><td>$${f2(e.rate)}</td><td>${e.ks}%</td><td>${esc(e.email)}</td><td>${fd(e.start)}</td><td><button class="b o" onclick="editE(${e.id})">编辑</button><button class="b r" onclick="delE(${e.id})">删除</button></td></tr>`).join('')}
+function hTab(){const K=[['n','正常工时'],['ot','加班(1.5x)'],['al','年假工时'],['sl','病假工时'],['x','其他应税$']];
+ $('hTab').innerHTML='<tr><th>员工</th>'+K.map(k=>`<th>${k[1]}</th>`).join('')+'<th>预估 Gross</th><th>Take home</th></tr>'+S.emps.map(e=>{const h=S.hours[e.id]||{},c=calc(e,h);
+ return`<tr><td>${esc(e.name)}</td>`+K.map(([k])=>`<td><input type="number" step="any" min="0" value="${h[k]??''}" oninput="setH(${e.id},'${k}',this.value)"></td>`).join('')+`<td id="pg${e.id}">$${f2(c.gross)}</td><td id="pn${e.id}">$${f2(c.net)}</td></tr>`}).join('')}
+function setH(id,k,v){(S.hours[id]=S.hours[id]||{})[k]=v;save();const e=S.emps.find(x=>x.id==id),c=calc(e,S.hours[id]);$('pg'+id).textContent='$'+f2(c.gross);$('pn'+id).textContent='$'+f2(c.net)}
+function slip(e){const co=S.co,h=S.hours[e.id]||{},c=calc(e,h),L=leave(e,c,co.end),y=ytd(e,c,co.end),d=x=>f2(x/L.hpd),m=n=>'$'+f2(n);
+ const ded=[['PAYE tax ('+e.code+')',c.paye,y.paye],['ACC earners\' levy',c.acc,y.acc],['KiwiSaver employee ('+e.ks+'%)',c.ks,y.ks]];if(c.sloan||/SL/.test(e.code))ded.push(['Student loan repayment',c.sloan,y.sloan]);
+ return`<div class="slip" id="slip-${e.id}"><div class="hd"><div><h2>${esc(co.name)}</h2><small>PAYSLIP</small></div><div style="text-align:right"><b>Pay date:</b> ${fd(co.pay)}<br><b>Period:</b> ${fd(co.start)} – ${fd(co.end)}</div></div>
+ <div class="info"><div><b>Employee:</b> ${esc(e.name)}</div><div><b>IRD number:</b> ${esc(e.ird)}</div><div><b>Tax code:</b> ${e.code}</div><div><b>Hourly rate:</b> ${m(e.rate)}</div><div><b>Start date:</b> ${fd(e.start)}</div><div><b>Pay frequency:</b> ${co.freq}</div></div>
+ <table><tr><th>Earnings</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr>${c.lines.map(l=>`<tr><td>${l[0]}</td><td class="n">${l[1]===''?'':f2(l[1])}</td><td class="n">${l[2]===''?'':m(l[2])}</td><td class="n">${m(l[3])}</td></tr>`).join('')}<tr class="tot"><td colspan="3">Gross pay</td><td class="n">${m(c.gross)}</td></tr></table>
+ <table><tr><th>Deductions</th><th class="n">This period</th><th class="n">Year to date</th></tr>${ded.map(x=>`<tr><td>${x[0]}</td><td class="n">${m(x[1])}</td><td class="n">${m(x[2])}</td></tr>`).join('')}<tr class="tot"><td>Total deductions</td><td class="n">${m(c.gross-c.net)}</td><td></td></tr><tr><td>Gross pay (YTD, from 1 April)</td><td></td><td class="n">${m(y.gross)}</td></tr></table>
+ <table><tr><th>Leave balances (as at ${fd(co.end)})</th><th class="n">Accrued this period</th><th class="n">Taken this period</th><th class="n">Balance (hrs)</th><th class="n">Balance (days)</th></tr>
+ <tr><td>Annual leave</td><td class="n">${f2(L.acc)} h</td><td class="n">${f2(c.al)} h</td><td class="n">${f2(L.alBal)}</td><td class="n">${d(L.alBal)}</td></tr>
+ <tr><td>Sick leave</td><td class="n">${L.m<6?'—':'10 days/yr'}</td><td class="n">${f2(c.sl)} h</td><td class="n">${f2(L.slBal)}</td><td class="n">${d(L.slBal)}</td></tr></table>
+ <small>Annual leave accrues at 4 weeks/yr and can be taken after 12 months' employment${L.m<12?' (eligible from '+fd(new Date(new Date(e.start).setFullYear(new Date(e.start).getFullYear()+1)).toISOString().slice(0,10))+')':''}. Sick leave: 10 days/yr after 6 months' employment${L.m<6?' (not yet entitled)':''}, max 20 days carried.<br>
+ Employer KiwiSaver contribution (${e.eks}%): ${m(c.eg)}, less ESCT (${(c.ec*100).toFixed(1)}%) ${m(c.esc)} = ${m(c.en)}</small>
+ <div class="net"><span>NET PAY (take home)</span><span>${m(c.net)}</span></div></div>`}
+function renderSlips(){$('slips').innerHTML=S.emps.map(e=>`<div class="wrap"><b>${esc(e.name)}</b> &lt;${esc(e.email)}&gt;<br><button class="b" onclick="pdf(${e.id})">下载 PDF</button><button class="b o" onclick="img(${e.id})">下载图片</button><button class="b gr" onclick="mail(${e.id})">✉ 一键发送到邮箱</button><div style="overflow-x:auto">${slip(e)}</div></div>`).join('')}
+// ---------- export ----------
+const fname=e=>`Payslip_${e.name.replace(/\s+/g,'_')}_${S.co.end}`;
+const dl=(url,n)=>{const a=document.createElement('a');a.href=url;a.download=n;a.click()};
+async function cv(e){if(!window.html2canvas||!window.jspdf){alert('PDF/图片组件需要联网加载。请连网后刷新页面再试。');throw 0}return html2canvas($('slip-'+e.id),{scale:2,backgroundColor:'#fff'})}
+async function pdf(id){const e=S.emps.find(x=>x.id==id),c=await cv(e),p=new jspdf.jsPDF('p','mm','a4'),w=190,h=Math.min(277,c.height*w/c.width);p.addImage(c.toDataURL('image/jpeg',.95),'JPEG',10,10,w,h);p.save(fname(e)+'.pdf')}
+async function img(id){const e=S.emps.find(x=>x.id==id),c=await cv(e);dl(c.toDataURL('image/png'),fname(e)+'.png')}
+async function mail(id){const e=S.emps.find(x=>x.id==id);if(!e.email){alert('该员工没有邮箱');return}await pdf(id);const c=calc(e,S.hours[id]||{}),co=S.co,m=n=>'$'+f2(n);
+ const body=`Hi ${e.name},\n\nPlease find attached your payslip for ${fd(co.start)} – ${fd(co.end)} (pay date ${fd(co.pay)}).\n\nGross pay: ${m(c.gross)}\nPAYE: ${m(c.paye)}\nACC levy: ${m(c.acc)}\nKiwiSaver: ${m(c.ks)}${c.sloan?'\nStudent loan: '+m(c.sloan):''}\nNet pay: ${m(c.net)}\n\nKind regards,\n${co.name}`;
+ setTimeout(()=>{location.href='mailto:'+e.email+'?subject='+encodeURIComponent('Payslip – '+co.name+' – pay date '+fd(co.pay))+'&body='+encodeURIComponent(body)},600)}
+async function allPdf(){for(const e of S.emps){await pdf(e.id);await new Promise(r=>setTimeout(r,500))}}
+async function allMail(){for(const e of S.emps){if(!confirm('下一位：'+e.name+'\n点“确定”将下载PDF并打开邮件草稿；“取消”停止。'))break;await mail(e.id);await new Promise(r=>setTimeout(r,2500))}}
+function exportJ(){dl(URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'})),'payslip_backup_'+new Date().toISOString().slice(0,10)+'.json')}
+function importJ(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{S=JSON.parse(r.result);save();renderAll();alert('导入成功')}catch(e){alert('文件格式不对')}};r.readAsText(f)}
+function renderAll(){if(!PPY[S.co.freq]){S.co.freq='weekly';save()}coForm();eForm();eTab();hTab();if($('t3').classList.contains('on'))renderSlips()}
+renderAll();tab(0);
+</script></body></html>
